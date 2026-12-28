@@ -309,7 +309,7 @@ const btnEye      = document.getElementById('btn-eye-cipher');
 const SVG_EYE_OPEN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const SVG_EYE_OFF  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 
-// --- Settings: pre-shared key + worker URL ---
+// --- Settings: pre-shared key ---
 const LAYOUT_STORAGE_KEY    = 'keyboardLayout';
 const keyInput              = document.getElementById('cipher-key');
 const btnEyeKey             = document.getElementById('btn-eye-key');
@@ -363,7 +363,6 @@ btnEyeKey.addEventListener('click', () => {
 btnSaveSettings.addEventListener('click', () => {
   const pwd = keyInput.value.trim();
   if (pwd) localStorage.setItem(CIPHER_STORAGE_KEY, pwd);
-  localStorage.setItem(DERIVER_URL_KEY, deriverUrlInput.value.trim());
   const layout = keyboardLayoutSelect.value;
   localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
   if (rxCharacteristic) {
@@ -394,43 +393,6 @@ btnCopyCipher.addEventListener('click', async () => {
   } catch (e) {
     addLog('! Copy failed: ' + e.message, '#f87171');
   }
-});
-
-// --- Password Deriver ---
-const DERIVER_URL_KEY  = 'deriverWorkerUrl';
-const deriverUrlInput  = document.getElementById('deriver-url');
-const deriverInput     = document.getElementById('deriver-input');
-const btnDerive        = document.getElementById('btn-derive');
-const deriverMsg       = document.getElementById('deriver-msg');
-
-deriverUrlInput.value = localStorage.getItem(DERIVER_URL_KEY) ?? '';
-
-btnDerive.addEventListener('click', async () => {
-  const workerUrl = deriverUrlInput.value.trim();
-  if (!workerUrl) { addLog('! Set the Worker URL first', '#f87171'); return; }
-  const parts = deriverInput.value.trim().split(/\s+/);
-  if (parts.length < 2) { addLog('! Enter context and version separated by a space', '#f87171'); return; }
-  const [context, version] = parts;
-  try {
-    const url = new URL(workerUrl);
-    url.searchParams.set('context', context);
-    url.searchParams.set('version', version);
-    const res = await fetch(url.toString());
-    if (!res.ok) { addLog('! Worker error: ' + res.status, '#f87171'); return; }
-    const data = await res.json();
-    const salt = '';
-    const w1 = data.word1.charAt(0).toUpperCase() + data.word1.slice(1);
-    const derived = w1 + version.slice(0, 2) + data.word2 + salt + '!';
-    cipherInput.value = derived;
-    deriverMsg.style.visibility = 'visible';
-    setTimeout(() => { deriverMsg.style.visibility = 'hidden'; }, 2000);
-    addLog('> derived password set in cipher text');
-  } catch (e) {
-    addLog('! ' + e.message, '#f87171');
-  }
-});
-deriverInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter') btnDerive.click();
 });
 
 // --- Cipher send ---

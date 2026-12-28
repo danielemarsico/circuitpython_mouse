@@ -590,7 +590,7 @@ updates.js  statements 98.22% (221/225) · branches 93.58% (73/78)   · function
 updater.js  statements 96.93% (316/326) · branches 94.39% (101/107) · functions 91.66% (22/24)
 ```
 
-**Uncovered code** (83 lines): the Password Deriver (requires network fetch), Copy-to-clipboard (not available in headless), keyboard Enter key shortcuts, and trackpad `pointermove` with real movement deltas (synthetic events carry `movementX/Y = 0`). In `voice.js` the browser speech engine is not covered, because headless Chromium has no speech recognition service. These are expected gaps for a headless test suite without network or clipboard infrastructure.
+**Uncovered code**: Copy-to-clipboard (not available in headless), keyboard Enter key shortcuts, and trackpad `pointermove` with real movement deltas (synthetic events carry `movementX/Y = 0`). In `voice.js` the browser speech engine is not covered, because headless Chromium has no speech recognition service. These are expected gaps for a headless test suite without network or clipboard infrastructure.
 
 ---
 

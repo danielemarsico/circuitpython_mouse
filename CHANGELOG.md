@@ -7,6 +7,9 @@ Format: `[YYYY-MM-DD] - Description`
 
 ## [Unreleased]
 
+### Removed
+- `[2026-12-28]` - Password deriver: the `password-deriver` Cloudflare worker (`cloudflare_worker/`), its card in the Cipher tab and the worker URL setting. It was unused and answered anyone without authentication. `RULEBOOK.md` 1.6
+
 ### Added
 - `[2026-10-27]` - App updates in place: deploy-time `app/version.json`, app version in Settings and About, and an "Update available → Reload" banner when the app returns to the foreground with a newer version (held while dictating or typing); new `app/updates.js`
 - `[2026-10-27]` - Firmware `VERSION` constant (`2026.10.27`) and `VERSION` command; the app asks for it on connect and shows "Firmware update available" when a newer firmware is published

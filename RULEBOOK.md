@@ -5,8 +5,8 @@ parts talk to each other, and what every change must respect.
 
 | | |
 |---|---|
-| **Version** | 1.5 (1.0 = shipped features · 1.1–1.3 = Speech-to-Keyboard and keyboard layouts · 1.4–1.5 = app and firmware updates) |
-| **Date** | 2026-10-27 |
+| **Version** | 1.6 (1.0 = shipped features · 1.1–1.3 = Speech-to-Keyboard and keyboard layouts · 1.4–1.5 = app and firmware updates · 1.6 = password deriver removed) |
+| **Date** | 2026-12-28 |
 | **Status** | 1.0 current · 1.3 implemented, pending hardware verification (`TASKS.md` Phase S9) · 1.5 implemented (updates, Option A), pending hardware verification (`TASKS.md` Phase U7); Option B not started |
 | **Authors** | Daniele Marsico and Claude (Anthropic) |
 
@@ -20,11 +20,11 @@ parts talk to each other, and what every change must respect.
  │ Web app (PWA, app/)          │ ───────────► │ Dongle (device/)     │ USB HID
  │  Controls · Cipher · Trackpad│  text lines  │ MDBT50Q-RX,          │ ───────► mouse
  │  Voice (1.1) · Settings      │ ◄─────────── │ CircuitPython 10.x   │          keyboard
- └──────┬───────────────┬───────┘  replies     └──────────────────────┘
-        │ HTTPS         │ HTTPS (1.1)
-        ▼               ▼
- password-deriver   dudu-worker  POST /v1/utterance  (Whisper ASR)
- (cloudflare_worker/)   (separate repo, ../dudu-worker)
+ └──────────────────────┬───────┘  replies     └──────────────────────┘
+                        │ HTTPS (1.1)
+                        ▼
+                    dudu-worker  POST /v1/utterance  (Whisper ASR)
+                        (separate repo, ../dudu-worker)
 ```
 
 - **The dongle is a dumb executor.** It turns one text command into HID
@@ -92,11 +92,10 @@ Rules:
 - PWA (installable, offline shell through a network-first service worker).
 - **Controls tab**: jiggler toggle, D-pad move, clicks, scroll, type text +
   Enter, custom command.
-- **Cipher tab**: password deriver client (`cloudflare_worker/`), encrypt and
-  send text.
+- **Cipher tab**: encrypt and send text.
 - **Trackpad tab**: finger trackpad with a 40 ms throttle, tap-to-click,
   draw mode (hold-click), right click, sensitivity.
-- **Settings tab**: pre-shared key, deriver URL, keyboard layout, jiggle
+- **Settings tab**: pre-shared key, keyboard layout, jiggle
   speed/range, jiggle path (freehand or SVG). Settings live in `localStorage`.
 
 ### Tooling
@@ -157,7 +156,7 @@ Dictate on the phone and the words are typed on the PC through the dongle.
 - Recordings are capped at **60 s** (about 240 KB as Opus, 1.9 MB as WAV; the worker accepts up to 8 MB).
 
 ### 5.2 Privacy and keys
-- The API key is stored in `localStorage`, the same way as the deriver URL, and
+- The API key is stored in `localStorage`, the same way as the pre-shared key, and
   is sent only to the configured worker URL. It never goes to the dongle.
 - Audio is never stored by the app. The transcript lives only in the preview
   box and the on-screen log.
@@ -274,3 +273,4 @@ or running the installer by hand. Design and feasibility: `PLAN.md` Part 2.
 | 1.3 | 2026-10-25 | Implemented: Voice tab (`app/voice.js`), layout registry + `LAYOUTS` + UK/DE/FR/ES layouts, `app/layouts.json` generator, per-character `TYPE`, TX line reassembly, layout sync on connect, service worker bypass. Pending hardware verification |
 | 1.4 | 2026-10-25 | Planned: in-place app updates (no-cache revalidation, `version.json`, update banner), firmware `VERSION` command and manifest, Web Serial updater (Option A), authenticated Bluetooth OTA with rollback (Option B); rules in §7 |
 | 1.5 | 2026-10-27 | Implemented: service worker `ble-mouse-v9` with `no-cache` revalidation, deploy-time `version.json`, update banner (`app/updates.js`), firmware `VERSION` (`2026.10.27`), `tools/build_firmware_manifest.py` published to `firmware/`, Web Serial updater (`app/updater.js`). Pending hardware verification; Option B not started |
+| 1.6 | 2026-12-28 | Removed the password deriver: its Cloudflare worker (`cloudflare_worker/`), the Cipher tab card and the worker URL setting |
