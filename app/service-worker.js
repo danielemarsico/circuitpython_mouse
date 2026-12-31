@@ -1,4 +1,4 @@
-const CACHE = 'ble-mouse-v9';
+const CACHE = 'ble-mouse-v10';
 
 // Derive base path from the SW location so it works under any subpath
 // e.g. if served at /mouse/, BASE = '/mouse/'
@@ -24,7 +24,8 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+      // Only our own old caches: the local speech model lives in another one.
+      Promise.all(keys.filter(k => k.startsWith('ble-mouse-') && k !== CACHE).map(k => caches.delete(k)))
     )
   );
   self.clients.claim();

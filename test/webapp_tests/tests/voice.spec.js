@@ -291,6 +291,101 @@ test.describe('Voice tab', () => {
   });
 });
 
+// A fake speech session, so tests never download the model. The service worker
+// is blocked because it would fetch the module past the route.
+test.describe('Local engine', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  async function openLocal(page, { fail = false } = {}) {
+    await page.route('**/cactus-needle/lib/browser/session.js', route => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        window.__local = { loads: 0, calls: [], fail: ${fail} };
+        export async function createWhistle({ onDownloadProgress }) {
+          window.__local.loads++;
+          if (window.__local.fail) throw new Error('no network');
+          onDownloadProgress({ loaded: 5, total: 10, percentage: 50 });
+          return {
+            transcribe: async (samples, options) => {
+              window.__local.calls.push({ length: samples.length, options });
+              return { text: ' ciao dal telefono ' };
+            },
+            close: async () => {},
+          };
+        }`,
+    }));
+    await open(page);
+    const requests = await mockWorker(page);
+    await page.click('[data-tab="settings"]');
+    await page.selectOption('#voice-engine', 'local');
+    return requests;
+  }
+
+  test('transcribes on the device and never calls the worker', async ({ page }) => {
+    const requests = await openLocal(page);
+    await page.click('[data-tab="voice"]');
+    await page.click('#voice-lang [data-lang="it"]');
+    await dictate(page);
+    await expect(page.locator('#voice-text')).toHaveValue('ciao dal telefono');
+    await page.click('#voice-lang [data-lang="auto"]');
+    await dictate(page);
+    const local = await page.evaluate(() => window.__local);
+    expect(local.loads).toBe(1);
+    expect(local.calls.map(c => c.options)).toEqual([{ language: 'it' }, {}]);
+    expect(local.calls[0].length).toBeGreaterThan(16000 * 0.3);
+    expect(requests).toHaveLength(0);
+  });
+
+  test('the choice persists, even without browser speech recognition', async ({ page }) => {
+    await page.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+    await openLocal(page);
+    await page.click('#btn-save-settings');
+    await page.reload();
+    await expect(page.locator('#voice-engine')).toHaveValue('local');
+    await dictate(page);
+    await expect(page.locator('#voice-text')).toHaveValue('ciao dal telefono');
+  });
+
+  test('disables the worker settings and the button loads the model', async ({ page }) => {
+    const requests = await openLocal(page);
+    for (const id of ['voice-url', 'voice-key', 'voice-cleanup']) {
+      await expect(page.locator('#' + id)).toBeDisabled();
+    }
+    await page.click('#btn-voice-test');
+    await expect(page.locator('#voice-test-msg')).toHaveText('OK: the speech model is ready on this device');
+    expect(requests).toHaveLength(0);
+    await page.selectOption('#voice-engine', 'browser');
+    await expect(page.locator('#voice-url')).toBeDisabled();
+    await expect(page.locator('#btn-voice-test')).toBeDisabled();
+    await page.selectOption('#voice-engine', 'worker');
+    await expect(page.locator('#voice-url')).toBeEnabled();
+    await expect(page.locator('#btn-voice-test')).toHaveText('Test connection');
+  });
+
+  test('a failed load is reported without falling back to the worker, then retried', async ({ page }) => {
+    const requests = await openLocal(page, { fail: true });
+    await dictate(page);
+    await expect(page.locator('#voice-status')).toHaveText('Local engine: no network');
+    expect(requests).toHaveLength(0);
+    await page.evaluate(() => { window.__local.fail = false; });
+    await dictate(page);
+    await expect(page.locator('#voice-text')).toHaveValue('ciao dal telefono');
+  });
+
+  test('splitSamples cuts long takes in the pause and loses nothing', async ({ page }) => {
+    await open(page, { connect: false });
+    const lengths = await page.evaluate(() => {
+      const s = new Float32Array(16000 * 60).fill(0.5);
+      s.fill(0, 16000 * 24, 16000 * 25);
+      return window.splitSamples(s).map(p => p.length);
+    });
+    expect(lengths.reduce((a, b) => a + b)).toBe(16000 * 60);
+    lengths.forEach(l => expect(l).toBeLessThanOrEqual(16000 * 30));
+    expect(lengths[0]).toBeGreaterThanOrEqual(16000 * 24);
+    expect(lengths[0]).toBeLessThanOrEqual(16000 * 25);
+  });
+});
+
 test.describe('Keyboard layouts', () => {
 
   test('connect restores the saved layout and asks for the installed ones', async ({ page }) => {

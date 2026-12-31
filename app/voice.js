@@ -11,6 +11,8 @@ const VOICE_TIMEOUT_MS    = 35000;  // worker answers within 30 s (protocol §2)
 const VOICE_OPUS_MIN_SECS = 0.4;    // worker takes Ogg/WebM from 0.3 s; shorter takes go as WAV
 const VOICE_OPUS_BPS      = 32000;  // plenty for Whisper; Chrome's default is ~128 kbps
 const VOICE_OPUS_TYPES    = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus'];
+const LOCAL_ENGINE_MODULE = './vendor/cactus-needle/lib/browser/session.js';
+const LOCAL_MAX_SECONDS   = 30;     // Whistle's limit per call
 const TYPE_LINE_MAX_BYTES = 60;     // device UART buffer is 64 bytes
 
 // Pacing between BLE writes, so the device finishes typing one chunk before
@@ -125,6 +127,7 @@ function isOpusBlob(blob) { return /^audio\/(webm|ogg)\b/i.test(blob.type); }
 
 // The worker detects the format from the bytes; 415 means "send WAV instead".
 async function transcribeTake({ blob, seconds }) {
+  if (isLocalEngine()) return transcribeLocally(blob);
   if (workerTakesOpus && isOpusBlob(blob) && seconds >= VOICE_OPUS_MIN_SECS) {
     try {
       return await transcribeWithWorker(blob);
@@ -138,7 +141,7 @@ async function transcribeTake({ blob, seconds }) {
 
 // --- WAV encoding (16 kHz mono s16le, as protocol §2 expects) ---
 
-async function blobToWav(blob) {
+async function blobToSamples(blob) {
   const ctx = new AudioContext();
   let decoded;
   try {
@@ -152,8 +155,10 @@ async function blobToWav(blob) {
   src.buffer = decoded;
   src.connect(off.destination);
   src.start();
-  return encodeWav((await off.startRendering()).getChannelData(0), 16000);
+  return (await off.startRendering()).getChannelData(0);
 }
+
+async function blobToWav(blob) { return encodeWav(await blobToSamples(blob), 16000); }
 
 function encodeWav(samples, rate) {
   const buf = new ArrayBuffer(44 + samples.length * 2);
@@ -168,6 +173,72 @@ function encodeWav(samples, rate) {
     v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
   return new Blob([buf], { type: 'audio/wav' });
+}
+
+// --- Local engine: Cactus Whistle in WebAssembly (vendor/cactus-needle) ---
+// The audio stays on this device. Only the model is downloaded, once.
+
+let localEngine = null;               // Promise of the loaded speech session
+let onLocalProgress = () => {};       // who shows the download right now
+
+function loadLocalEngine() {
+  localEngine ??= import(LOCAL_ENGINE_MODULE)
+    .then(m => m.createWhistle({ onDownloadProgress: p => onLocalProgress(p) }))
+    .catch(e => {
+      localEngine = null;             // the next take tries again
+      throw new Error('Local engine: ' + e.message);
+    });
+  return localEngine;
+}
+
+function localProgressText({ percentage }) {
+  if (percentage >= 100) return 'starting the speech model…';
+  return 'downloading the speech model' + (percentage == null ? '…' : ` ${Math.floor(percentage)}%`);
+}
+
+// Pieces of at most maxSeconds, cut at the quietest moment of the last third.
+function splitSamples(samples, rate = 16000, maxSeconds = LOCAL_MAX_SECONDS) {
+  const max = maxSeconds * rate;
+  const win = Math.round(rate * 0.2);
+  const parts = [];
+  let start = 0;
+  while (samples.length - start > max) {
+    let cut = start + max;
+    let quietest = Infinity;
+    for (let i = start + Math.floor(max * 2 / 3); i + win <= start + max; i += win) {
+      let energy = 0;
+      for (let j = i; j < i + win; j++) energy += samples[j] * samples[j];
+      if (energy < quietest) { quietest = energy; cut = i + win / 2; }
+    }
+    parts.push(samples.slice(start, cut));
+    start = cut;
+  }
+  parts.push(samples.slice(start));
+  return parts;
+}
+
+async function transcribeLocally(blob) {
+  const samples = await blobToSamples(blob);
+  onLocalProgress = p => setVoiceStatus(localProgressText(p));
+  let engine;
+  try {
+    engine = await loadLocalEngine();
+  } finally {
+    onLocalProgress = () => {};
+  }
+  setVoiceStatus('transcribing…');
+  const options = voiceLang === 'auto' ? {} : { language: voiceLang };
+  const texts = [];
+  try {
+    for (const part of splitSamples(samples)) {
+      texts.push((await engine.transcribe(part, options)).text.trim());
+    }
+  } catch (e) {
+    localEngine = null;               // a failed session may be dead: load a new one
+    engine.close().catch(() => {});
+    throw new Error('Local engine: ' + e.message);
+  }
+  return { text: texts.filter(Boolean).join(' '), raw: '' };
 }
 
 // --- Worker client (dudu-worker, ASSISTANT_PROTOCOL.md Part A) ---
@@ -228,6 +299,7 @@ const btnVoiceClear      = document.getElementById('btn-voice-clear');
 const btnVoiceRaw        = document.getElementById('btn-voice-raw');
 const voiceAutotype      = document.getElementById('voice-autotype');
 const voiceEngineSelect  = document.getElementById('voice-engine');
+const voiceEngineNote    = document.getElementById('voice-engine-note');
 const voiceUrlInput      = document.getElementById('voice-url');
 const voiceKeyInput      = document.getElementById('voice-key');
 const btnEyeVoiceKey     = document.getElementById('btn-eye-voice-key');
@@ -251,8 +323,27 @@ voiceTrailingSpace.checked = localStorage.getItem(VOICE_KEYS.trailing) === '1';
 voiceAutotype.checked      = localStorage.getItem(VOICE_KEYS.autotype) === '1';
 if (!SpeechRecognitionApi) {
   voiceEngineSelect.querySelector('option[value="browser"]').disabled = true;
-  voiceEngineSelect.value = 'worker';
+  if (voiceEngineSelect.value === 'browser') voiceEngineSelect.value = 'worker';
 }
+
+const ENGINE_NOTES = {
+  worker:  'Audio goes to the worker below.',
+  browser: 'Audio may be sent to the browser vendor (Google for Chrome). The worker is not used.',
+  local:   'Audio never leaves this device. Downloads the model once, then works offline.',
+};
+function isLocalEngine() { return voiceEngineSelect.value === 'local'; }
+
+// Only the worker engine uses the worker settings.
+function applyEngine() {
+  const engine = voiceEngineSelect.value;
+  for (const el of [voiceUrlInput, voiceKeyInput, voiceCleanup]) el.disabled = engine !== 'worker';
+  btnVoiceTest.disabled = engine === 'browser';
+  btnVoiceTest.textContent = engine === 'local' ? 'Download and test the speech model' : 'Test connection';
+  voiceEngineNote.textContent = ENGINE_NOTES[engine];
+  voiceTestMsg.textContent = '';
+}
+voiceEngineSelect.addEventListener('change', applyEngine);
+applyEngine();
 
 btnSaveSettings.addEventListener('click', () => {
   localStorage.setItem(VOICE_KEYS.url, voiceUrlInput.value.trim());
@@ -345,7 +436,7 @@ function setMicState(state) {
                      : 'Hold to talk · tap to toggle';
 }
 
-async function startWorkerTake() {
+async function startRecordedTake() {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone not available (needs https)');
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -413,8 +504,11 @@ function startBrowserTake() {
 async function startTake() {
   busy = true;
   try {
-    if (voiceEngineSelect.value === 'browser' && SpeechRecognitionApi) startBrowserTake();
-    else await startWorkerTake();
+    if (isLocalEngine()) {
+      loadLocalEngine().catch(() => {});   // warm up; errors show when the take stops
+      await startRecordedTake();
+    } else if (voiceEngineSelect.value === 'browser' && SpeechRecognitionApi) startBrowserTake();
+    else await startRecordedTake();
     setMicState('recording');
   } catch (e) {
     recorder = null;
@@ -463,11 +557,26 @@ btnMic.addEventListener('pointerup', () => {
 });
 btnMic.addEventListener('contextmenu', e => e.preventDefault());
 
-// --- Test connection (GET health check, protocol §8) ---
+// --- Test connection (GET health check, protocol §8), or load the local model ---
+
+async function testLocalEngine() {
+  onLocalProgress = p => { voiceTestMsg.textContent = localProgressText(p); };
+  try {
+    await loadLocalEngine();
+    voiceTestMsg.style.color = '#4ade80';
+    voiceTestMsg.textContent = 'OK: the speech model is ready on this device';
+  } catch (e) {
+    voiceTestMsg.style.color = '#f87171';
+    voiceTestMsg.textContent = e.message;
+  } finally {
+    onLocalProgress = () => {};
+  }
+}
 
 btnVoiceTest.addEventListener('click', async () => {
   voiceTestMsg.style.color = '#aaa';
   voiceTestMsg.textContent = 'testing…';
+  if (isLocalEngine()) return testLocalEngine();
   try {
     const res = await fetch(workerUrl(), { headers: workerHeaders() });
     if (!res.ok) throw new Error(await workerError(res));
@@ -481,4 +590,4 @@ btnVoiceTest.addEventListener('click', async () => {
 });
 
 // For tests
-Object.assign(window, { isOpusBlob, normalizeDictation, sanitizeForLayout, chunkForType, buildTypeCommands, encodeWav, voicePacing });
+Object.assign(window, { isOpusBlob, normalizeDictation, sanitizeForLayout, chunkForType, buildTypeCommands, encodeWav, splitSamples, voicePacing });

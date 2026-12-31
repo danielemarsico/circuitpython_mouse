@@ -488,7 +488,9 @@
       <select id="voice-engine" class="field">
         <option value="worker">DuDu worker (Whisper)</option>
         <option value="browser">Browser speech recognition</option>
+        <option value="local">On this device (Whistle, 18 MB)</option>
       </select>
+      <p id="voice-engine-note" class="field-label" style="margin:0.4rem 0 0;"></p>
       <label class="field-label" for="voice-url" style="margin-top:0.75rem;">Worker URL</label>
       <input type="text" id="voice-url" placeholder="https://dudu.officinegenerative.com/v1/utterance" autocomplete="off" style="width:100%;" />
       <label class="field-label" for="voice-key" style="margin-top:0.75rem;">API key</label>

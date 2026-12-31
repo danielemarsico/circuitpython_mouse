@@ -386,7 +386,7 @@ Persists configuration to `localStorage` and applies it to the device on Save.
 │  └────────────────────────────┘  │
 ├──────────────────────────────────┤
 │  Speech to Keyboard              │
-│  Engine: [ DuDu worker ▾ ]       │  ← or browser speech recognition
+│  Engine: [ DuDu worker ▾ ]       │  ← or browser speech recognition, or on this device
 │  Worker URL / API key            │
 │  ☐ Agent cleanup  ☐ Trailing space│
 │  [ Test connection ]             │  ← GET health check
@@ -445,6 +445,10 @@ sends it to the dongle as a series of `TYPE` commands.
   transcript** brings back the unedited text.
 - **Browser** engine: uses Chrome's built-in speech recognition instead of the worker.
   You don't need a key, but the audio goes to the browser vendor.
+- **On this device** engine: transcribes on the device with
+  [Cactus Whistle](https://huggingface.co/Cactus-Compute/whistle). No key, no worker, and
+  the audio never leaves the device. It downloads an 18 MB model once, then works offline.
+  Expect some wrong words in Italian, so check the text. Agent cleanup is not available.
 - Text is split into chunks of 60 bytes or less and paced, so long dictations arrive
   complete. Characters the layout can't type are replaced (`è`→`e`) or dropped.
 - **Don't dictate passwords.** Use the Cipher tab.
