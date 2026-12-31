@@ -1,5 +1,39 @@
 # Tasks
 
+## Send file — see `PLAN.md` Part 3
+
+### Phase F1 — Check the assumptions (needs a spare Windows PC and the dongle)
+- [ ] Run the PLAN §3 commands by hand with a tiny file, including a deliberately damaged chunk
+- [ ] Time `TYPE` + `VERSION` over a few thousand characters and confirm none are lost
+
+### Phase F2 — Preparation (`app/sendfile.js`, pure functions)
+- [ ] File name clean-up, zip writer, SHA-256, chunking
+- [ ] Command lists for Test, Send, Check and Assemble
+- [ ] Playwright: the chunks decode to a valid zip with the original file; hostile file names
+
+### Phase F3 — Transport
+- [ ] `sendCommand()` reports write failures to its caller
+- [ ] `VERSION` flow control with 55-byte lines, 5 s timeout
+- [ ] Pause, Resume, Cancel, resend one chunk (`KEY ESCAPE` first), pause on disconnect
+- [ ] `STOP` before sending, screen wake lock, hold the update banner, keep lines out of the log
+- [ ] Playwright: dropped write, missing reply, disconnect
+
+### Phase F4 — Screen
+- [ ] **Send file…** in Controls → file details, steps 1–4, progress, chunk list, security note
+- [ ] Lock the other controls while sending
+- [ ] Add `sendfile.js` to the service worker's `ASSETS` and bump `CACHE`
+- [ ] Playwright: full flow
+
+### Phase F5 — Docs
+- [ ] README, `about.html`, `RULEBOOK.md`, `CHANGELOG.md`
+- [ ] Short Decimen guide based on the old `jscriptowork` runbook
+
+### Phase F6 — Verification on hardware (PLAN Part 3 §7)
+- [ ] Spare PC with US and IT layouts, wrong layout, damaged chunk
+- [ ] Full Decimen sender on the spare PC, then on the air-gapped one
+
+---
+
 ## App and firmware updates (v1.4) — see `PLAN.md` Part 2, rules in `RULEBOOK.md` §6–§7
 
 ### Phase U1 — PWA updates (`app/service-worker.js`, `app/updates.js`, `static.yml`)

@@ -11,6 +11,7 @@ Format: `[YYYY-MM-DD] - Description`
 - `[2026-12-28]` - Password deriver: the `password-deriver` Cloudflare worker (`cloudflare_worker/`), its card in the Cipher tab and the worker URL setting. It was unused and answered anyone without authentication. `RULEBOOK.md` 1.6
 
 ### Added
+- `[2026-12-31]` - Plan for a Send file screen that types a file onto an offline Windows PC in verified chunks: `PLAN.md` Part 3, `TASKS.md` phases F1–F6
 - `[2026-12-31]` - Local speech engine: Settings → Speech to Keyboard → Engine → "On this device (Whistle)" transcribes on the device with Cactus Whistle (WebAssembly, `app/vendor/cactus-needle/`, Italian and English, 18 MB downloaded once from Hugging Face) and never calls the worker; takes over 30 s are split at a pause. Worker settings are disabled unless the worker engine is selected. 5 Playwright tests. `RULEBOOK.md` 1.7
 - `[2026-12-31]` - Service worker (cache `ble-mouse-v10`) deletes only its own old caches, so an app update keeps the downloaded speech model
 - `[2026-10-27]` - App updates in place: deploy-time `app/version.json`, app version in Settings and About, and an "Update available → Reload" banner when the app returns to the foreground with a newer version (held while dictating or typing); new `app/updates.js`

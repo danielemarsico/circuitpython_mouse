@@ -2,8 +2,9 @@
 
 - **Part 1 — Speech-to-Keyboard (v1.1–1.3)**: implemented, pending hardware verification
 - **Part 2 — App and firmware updates (v1.4)**: steps 1–3, 5, 6 implemented (RULEBOOK 1.5), pending hardware verification (step 4, §7); Option B not started ([jump](#part-2--feature-plan-app-and-firmware-updates-v14))
+- **Part 3 — Send file**: planned, not started ([jump](#part-3--feature-plan-send-file))
 
-Rules for both are in `RULEBOOK.md` (§5 for Part 1, §7 for Part 2).
+Rules for Parts 1 and 2 are in `RULEBOOK.md` (§5 for Part 1, §7 for Part 2).
 
 ---
 
@@ -488,3 +489,148 @@ Bump `CACHE` to `ble-mouse-v9`. Register with
 6. Dongle in maintenance mode → the updater shows the "drive is mounted" message.
 7. Phone (no Web Serial) → the Firmware card shows the PC hint, with no button.
 8. Option B only: a wrong key or a replayed nonce is rejected, and a deliberately broken `code.py` is rolled back after one boot.
+
+---
+
+# Part 3 — Feature Plan: Send file
+
+## Context
+
+Put one file on a Windows PC that has no network and takes no USB stick, by
+having the dongle type it. First use: the sender page of
+[Decimen](https://github.com/bashalarmistalt/decimen-optical-transfer), which
+then moves files from that PC to the phone as QR codes.
+
+The phone app does all the preparation and streams the commands over Bluetooth.
+Nothing is stored on the dongle, and **no firmware change is needed**.
+This replaces the ESP32 generator that lived in `jscriptowork`.
+
+## 1. User flow
+
+1. Plug the dongle into the PC and open a Command Prompt or PowerShell window.
+2. In the app: connect → Controls → **Send file…** → pick the file. The screen
+   shows its name, SHA-256, chunk count and estimated time.
+3. **1. Test** → the PC must show `CANARY OK`. If not, fix the layout in Settings and
+   test again. The other steps stay locked until you tap **I see CANARY OK**.
+4. **2. Send** → progress bar, time left, Pause / Cancel.
+5. **3. Check** → the PC lists every chunk as `OK` or `BAD`, and the app says how
+   many to expect. Tap the bad or missing ones to resend them, then check again.
+6. **4. Assemble** → the PC must show `FILE OK`. The app shows where the file is.
+7. Unplug the dongle.
+
+The app can't see the PC's screen, so the person confirms each result.
+
+## 2. Decisions
+
+| Topic | Decision |
+|---|---|
+| Where | A sub-screen opened from Controls, not a sixth tab. New `app/sendfile.js`, loaded after `voice.js` |
+| Compression | Zip with one deflated entry: `CompressionStream('deflate-raw')` plus hand-written zip headers and CRC32. Fixed timestamp, so the same file always gives the same chunks |
+| File name | Reduced to `[A-Za-z0-9._-]`, never starting with `-` or `.`. It is typed into a shell, so nothing else may get through |
+| Hashes | `crypto.subtle` SHA-256 |
+| Chunk size | 1800 base64 characters per chunk file (the `cmd` line limit is 8191) |
+| Size limit | Refuse above 200 KB compressed; warn when the estimate exceeds 30 min |
+| Folder on the PC | `%TEMP%\sf-<first 8 hex of the file's SHA-256>`: same file → same folder, so a transfer can resume. Nothing is ever deleted |
+| Flow control | Send `VERSION` after each line and wait for its reply (§4) |
+
+## 3. What gets typed
+
+`<h>` is a hash, `<t>` its first 16 hex digits. A chunk's hash covers the chunk
+**plus CRLF**, because that is what `echo` writes.
+
+**Test**
+```
+cmd /d
+cd /d %TEMP%
+md sf-<8 hex>
+cd sf-<8 hex>
+>canary.txt echo ABC…xyz0123456789+/=
+certutil -hashfile canary.txt SHA256 | findstr /i <t> && echo CANARY OK || echo CANARY BAD
+```
+The first line makes it work from PowerShell too.
+
+**Send**, for each chunk:
+```
+>p000.b64 echo <chunk>
+>>h.txt echo <t>
+```
+
+**Check**, one line for all chunks, after `cls`:
+```
+for %i in (p*.b64) do @(certutil -hashfile %i SHA256 | findstr /i /l /g:h.txt >nul && echo %i OK || echo %i BAD)
+```
+
+**Assemble**
+```
+copy /y /b p*.b64 all.txt
+certutil -f -decode all.txt out.zip
+tar -xf out.zip
+certutil -hashfile <name> SHA256 | findstr /i <h> && echo FILE OK || echo FILE BAD
+```
+
+Needs Windows 10 1803 or later (`tar.exe`). `copy p*.b64` relies on NTFS listing
+names in order; the final SHA-256 catches it if that is ever wrong.
+
+## 4. Typing over BLE
+
+- **Reuse `chunkForType`** to split each command. It breaks before spaces, so
+  none are lost to trimming. Don't use `buildTypeCommands`: its dictation
+  clean-up may alter commands. End each command with `KEY ENTER`.
+- **Real flow control instead of a guessed delay.** The firmware runs commands in
+  order, so a `VERSION` reply proves the `TYPE` before it has finished. Keep
+  lines to **55 bytes**, so a line plus `VERSION\n` fits the 64-byte buffer.
+  No reply in 5 s → pause and offer **Resume**.
+- **Write errors must stop the transfer.** `sendCommand()` currently logs a failed
+  write and carries on, so it needs to report the result to its caller.
+- **Resend and Resume** start with `KEY ESCAPE`, which clears a half-typed line,
+  and restart from the beginning of the current chunk.
+- **Disconnect** → pause. After reconnecting, wait for the `Layout:` reply before
+  resuming, because a rebooted dongle starts with the US layout.
+- Send `STOP` first so the jiggler is off. Lock every other control while sending.
+- Hold a screen wake lock, and hold back the update banner.
+- Keep the individual lines out of the log.
+
+**Time:** at about 15 ms per character, roughly 12 min for a 45,000-character
+payload (Decimen, English only) and 35 min for 128,000 (stock), plus the
+`VERSION` round trips. Measure this on the device before showing estimates.
+
+## 5. Security
+
+- The BLE link has no pairing, so anyone nearby can type on the PC while the dongle
+  is plugged in. The screen says so: plug in only for the transfer, watch the
+  PC, unplug afterwards. Pairing (Part 2 §5.4) would close this.
+- `FILE OK` proves the PC has the file the phone had, not that the file is
+  trustworthy. Compare the SHA-256 with one from the file's publisher when there is one.
+- Hide the `CIRCUITPY` drive (`boot.py` installed, not in maintenance mode). The
+  USB serial port stays visible.
+- The file never leaves the phone except as typed text. No network requests.
+
+## 6. Implementation order
+
+1. **By hand on a spare Windows PC:** paste the §3 commands for a tiny file. The
+   Check line and `copy p*.b64` are untested.
+2. **On the dongle:** time `TYPE` + `VERSION` and confirm no characters are lost
+   over a few thousand. If they are, stop and revisit §4.
+3. Pure functions: name clean-up, zip, chunks, hashes, command lists. Tests.
+4. Transport: write results, `VERSION` flow control, pause / resume / cancel. Tests.
+5. The screen. Tests.
+6. Docs: README, `about.html`, RULEBOOK, and a short Decimen guide. Its source
+   is the old runbook: `git show cd7924c:examples/decimen-airgap-runbook.md`
+   in `jscriptowork` (English-only build, phone receiver, updating both sides).
+
+## 7. Verification
+
+1. Playwright, with a mock dongle that rebuilds the typed text: the chunks decode to a
+   zip that a standard unzip tool opens, matching the original file.
+2. Hostile file names (`a&calc.html`, quotes, spaces, `%PATH%`) → a clean name.
+3. A dropped write, a missing `VERSION` reply and a disconnect each pause; Resume
+   gives the same final file.
+4. Spare PC, US and IT layouts: `CANARY OK`. Wrong layout: no `CANARY OK`.
+5. Damage a chunk file by hand → Check shows it `BAD` → resend → `FILE OK`.
+6. Full Decimen sender on the spare PC, then on the air-gapped one: `FILE OK`, and the
+   page opens and sends a test file to the phone.
+
+## 8. Not included
+
+Sending folders, macOS or Linux targets, storing the file on the dongle, and reading
+results back from the PC automatically.
