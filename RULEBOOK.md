@@ -5,7 +5,7 @@ parts talk to each other, and what every change must respect.
 
 | | |
 |---|---|
-| **Version** | 1.6 (1.0 = shipped features · 1.1–1.3 = Speech-to-Keyboard and keyboard layouts · 1.4–1.5 = app and firmware updates · 1.6 = password deriver removed) |
+| **Version** | 1.7 (1.0 = shipped features · 1.1–1.3 = Speech-to-Keyboard and keyboard layouts · 1.4–1.5 = app and firmware updates · 1.6 = password deriver removed · 1.7 = local speech engine) |
 | **Date** | 2026-12-28 |
 | **Status** | 1.0 current · 1.3 implemented, pending hardware verification (`TASKS.md` Phase S9) · 1.5 implemented (updates, Option A), pending hardware verification (`TASKS.md` Phase U7); Option B not started |
 | **Authors** | Daniele Marsico and Claude (Anthropic) |
@@ -115,6 +115,7 @@ Dictate on the phone and the words are typed on the PC through the dongle.
     `X-Tembed-Protocol` header) and gets the full transcript back as `text`.
   - **Browser** (optional fallback): the Web Speech API. No server, live
     interim text, and audio goes to the browser vendor.
+  - **On this device** (1.7): Cactus Whistle in WebAssembly.
 - **Typing pipeline (web app only)**: normalise text, apply the layout's
   charset filter, split into ≤ 60-byte `TYPE` chunks, then send them paced.
 - **Settings card "Speech to Keyboard"**: worker URL, API key, language
@@ -154,6 +155,15 @@ Dictate on the phone and the words are typed on the PC through the dongle.
 - Errors use `{ "error": { "code", "message" } }`. Show `message`. On `429`,
   honour `Retry-After`.
 - Recordings are capped at **60 s** (about 240 KB as Opus, 1.9 MB as WAV; the worker accepts up to 8 MB).
+
+### 5.1b Local engine
+- With this engine selected, **the app never calls the worker**, not even when the local
+  engine fails: the error is shown instead.
+- The engine is vendored and pinned in `app/vendor/cactus-needle/`. The model
+  is downloaded from Hugging Face on first use, checked by SHA-256 and kept in
+  its own cache, which the service worker must not delete.
+- Whistle takes at most 30 s per call, so longer takes are split at the
+  quietest moment. Agent cleanup is not available.
 
 ### 5.2 Privacy and keys
 - The API key is stored in `localStorage`, the same way as the pre-shared key, and
@@ -274,3 +284,4 @@ or running the installer by hand. Design and feasibility: `PLAN.md` Part 2.
 | 1.4 | 2026-10-25 | Planned: in-place app updates (no-cache revalidation, `version.json`, update banner), firmware `VERSION` command and manifest, Web Serial updater (Option A), authenticated Bluetooth OTA with rollback (Option B); rules in §7 |
 | 1.5 | 2026-10-27 | Implemented: service worker `ble-mouse-v9` with `no-cache` revalidation, deploy-time `version.json`, update banner (`app/updates.js`), firmware `VERSION` (`2026.10.27`), `tools/build_firmware_manifest.py` published to `firmware/`, Web Serial updater (`app/updater.js`). Pending hardware verification; Option B not started |
 | 1.6 | 2026-12-28 | Removed the password deriver: its Cloudflare worker (`cloudflare_worker/`), the Cipher tab card and the worker URL setting |
+| 1.7 | 2026-12-31 | Local speech engine (Cactus Whistle, WebAssembly) as a third engine; service worker `ble-mouse-v10` keeps other caches |
